@@ -2,7 +2,6 @@ import {
   Client,
   Contact,
   MessageMedia,
-  RemoteWebCacheOptions,
 } from "whatsapp-web.js";
 
 import { sendEvent } from "./ws";
@@ -12,7 +11,6 @@ import { deleteFromCache, getFromCache } from "./cache";
 import { verifyPurchaseWAId } from "./payments";
 import { toE164Digits } from "./phone";
 
-const wwebVersion = "2.2407.3";
 const clientOptions = {
   puppeteer: {
     executablePath:
@@ -21,10 +19,9 @@ const clientOptions = {
         : undefined,
     args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-gpu"],
   },
-  webVersionCache: {
-    type: "remote",
-    remotePath: `https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/${wwebVersion}.html`,
-  } as RemoteWebCacheOptions,
+  // Don't pin a WhatsApp Web version: archived versions get removed upstream,
+  // and whatsapp-web.js then silently falls back to live WhatsApp Web anyway.
+  webVersionCache: { type: "none" } as const,
 };
 
 export function initWhatsApp(id: string): Client {
@@ -71,7 +68,16 @@ export function initWhatsApp(id: string): Client {
 
   client.on("auth_failure", (msg) => { });
 
-  client.initialize();
+  client.initialize().catch((e) => {
+    console.error(
+      "WhatsApp client initialization failed:",
+      e instanceof Error ? e.message : "Unknown error"
+    );
+    const ws = getFromCache(id, "ws");
+    deleteFromCache(id, "whatsapp");
+    client.destroy().catch(() => {});
+    sendEvent(ws, EventType.Redirect, "/contribute?show_error=true");
+  });
   return client;
 }
 
