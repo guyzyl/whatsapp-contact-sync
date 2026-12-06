@@ -92,8 +92,11 @@ In order to build and run the complete app, you need to run the following comman
 
 ```bash
 docker build -t whasync .
-docker run --rm -it -p 80:80 --env-file server/.env whasync
+docker run --rm -it --shm-size=1g -p 80:80 --env-file server/.env whasync
 ```
+
+`--shm-size=1g` matters: Docker's default 64MB `/dev/shm` can run out during a large sync and crash the
+bundled Chromium partway through (the app also launches Chromium with `--disable-dev-shm-usage` as a safeguard).
 
 In order to build the separate images for the backend and frontend, execute the following commands from the projects main directory:
 
