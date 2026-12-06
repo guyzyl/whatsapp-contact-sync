@@ -5,7 +5,7 @@ import { Client } from "whatsapp-web.js";
 
 import { EventType, SyncOptions } from "../../interfaces/api";
 import { listContacts, updateContactPhoto } from "./gapi";
-import { downloadFile, loadContacts } from "./whatsapp";
+import { downloadFile, loadContacts, WhatsAppUnavailableError } from "./whatsapp";
 import { sendEvent, sendMessageAndWait } from "./ws";
 import { SimpleContact } from "./interfaces";
 import { getFromCache } from "./cache";
@@ -53,6 +53,8 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
   }
 
   let syncCount: number = 0;
+  let failedCount: number = 0;
+  let consecutiveUnavailable: number = 0;
   let photo: string | null = null;
 
   // The syncing user's own number tells us the default country to assume for
@@ -89,6 +91,7 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
         if (!whatsappContactId) continue;
 
         photo = await downloadFile(whatsappClient, whatsappContactId);
+        consecutiveUnavailable = 0;
         if (photo === null) break;
 
         await limiter.removeTokens(1);
@@ -123,7 +126,19 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
         break;
       }
     } catch (e) {
+      failedCount++;
       console.error(`Error syncing contact ${googleContact.id}:`, e);
+      // If WhatsApp itself is gone, stop and say so instead of "completing".
+      if (e instanceof WhatsAppUnavailableError && ++consecutiveUnavailable >= 3) {
+        sendEvent(ws, EventType.SyncProgress, {
+          progress: (index / googleContacts.length) * 100,
+          syncCount,
+          totalContacts: googleContacts.length,
+          error: `Lost connection to WhatsApp after syncing ${syncCount} photos. Please restart the process.`,
+          isManualSync,
+        });
+        return;
+      }
     }
 
     sendEvent(ws, EventType.SyncProgress, {
@@ -139,6 +154,10 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
   sendEvent(ws, EventType.SyncProgress, {
     progress: 100,
     syncCount: syncCount,
+    error:
+      failedCount > 0
+        ? `${failedCount} contact(s) could not be synced due to errors.`
+        : undefined,
   });
 
   ws.close();
