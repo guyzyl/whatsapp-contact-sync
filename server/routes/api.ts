@@ -12,6 +12,7 @@ import { initWhatsApp } from "../src/whatsapp";
 import { initSync } from "../src/sync";
 import { generateGoogleAuthUrl, getOAuth2ClientFromCode } from "../src/gapi";
 import { deleteFromCache, getFromCache, setInCache } from "../src/cache";
+import { cleanupSession } from "../src/cleanup";
 import { enforcePayments } from "../src/config";
 import { checkPurchase } from "../src/payments";
 
@@ -25,17 +26,8 @@ function cleanup(sessionID: string) {
     This is done with a timeout to prevent cleanup on websocket disconnect
       and re-connect (for example, during a page refresh).
   */
-  const timeout = setTimeout(async () => {
-    if (getFromCache(sessionID, "whatsapp") !== undefined) {
-      try {
-        const client = getFromCache(sessionID, "whatsapp");
-        deleteFromCache(sessionID, "whatsapp");
-        client.destroy();
-      } catch (e) {}
-    }
-
-    deleteFromCache(sessionID, "gauth");
-    deleteFromCache(sessionID, "ws");
+  const timeout = setTimeout(() => {
+    void cleanupSession(sessionID);
   }, 5 * 60 * 1000); // 5 minutes.
 
   setInCache(sessionID, "cleanup", timeout);
