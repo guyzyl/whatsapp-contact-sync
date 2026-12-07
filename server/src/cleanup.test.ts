@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { getFromCache, setInCache } from "./cache";
-import { cleanupSession } from "./cleanup";
+import { cleanupSession } from "../routes/api";
 
 test("cleanup swallows a rejecting client.destroy() and still clears the session", async () => {
   const id = `cleanup-test-${Date.now()}-${Math.random()}`;

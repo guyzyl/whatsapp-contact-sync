@@ -12,13 +12,25 @@ import { initWhatsApp } from "../src/whatsapp";
 import { initSync } from "../src/sync";
 import { generateGoogleAuthUrl, getOAuth2ClientFromCode } from "../src/gapi";
 import { deleteFromCache, getFromCache, setInCache } from "../src/cache";
-import { cleanupSession } from "../src/cleanup";
 import { enforcePayments } from "../src/config";
 import { checkPurchase } from "../src/payments";
 
 // Based on https://github.com/HenningM/express-ws/issues/86
 const router = express.Router({ mergeParams: true });
 patch(router);
+
+export async function cleanupSession(sessionID: string): Promise<void> {
+  if (getFromCache(sessionID, "whatsapp") !== undefined) {
+    try {
+      const client = getFromCache(sessionID, "whatsapp");
+      deleteFromCache(sessionID, "whatsapp");
+      await client.destroy();
+    } catch (e) {}
+  }
+
+  deleteFromCache(sessionID, "gauth");
+  deleteFromCache(sessionID, "ws");
+}
 
 function cleanup(sessionID: string) {
   /*
