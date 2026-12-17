@@ -1,8 +1,8 @@
 <script lang="ts">
-import { defineComponent } from "vue";
+import { defineComponent, markRaw } from "vue";
 import { event } from "vue-gtag";
 import { EventType, SyncProgress } from "../../../interfaces/api";
-import { addHandler, sendEvent } from "../services/ws";
+import { addHandler, sendEvent, WS } from "../services/ws";
 import { enforcePayments } from "../settings";
 
 interface ManualSyncData {
@@ -24,9 +24,13 @@ export default defineComponent({
     isManualSync: false as boolean | undefined,
     isManualSyncLoading: false as boolean | undefined,
     manualSyncData: null as ManualSyncData | null,
+    syncSocket: null as WebSocket | null,
   }),
 
   mounted() {
+    // The sync runs on this socket; a reconnect creates a new one the server
+    // doesn't know about. markRaw keeps it comparable with the module's WS.
+    this.syncSocket = markRaw(WS);
     addHandler(EventType.SyncProgress, this.onSyncProgress);
     addHandler(EventType.SyncConfirm, this.onSyncConfirm);
     this.initSync();
@@ -45,14 +49,25 @@ export default defineComponent({
 
     checkServerDisconnected() {
       // Display an error message if the server has disconnected.
+      const socketLost =
+        WS !== this.syncSocket || WS.readyState !== WebSocket.OPEN;
       // No progress arrives while the server waits for a manual confirmation.
-      this.errorMessage =
-        this.lastSyncReceived &&
+      const idle =
         !this.manualSyncData &&
+        Date.now() - (this.lastSyncReceived ?? 0) > 30 * 1000;
+      const disconnected =
+        this.lastSyncReceived &&
         this.syncProgress !== 100 &&
-        Date.now() - this.lastSyncReceived > 30 * 1000
-          ? "Server has disconnected. Please refresh the page and restart the process."
-          : undefined;
+        (socketLost || idle);
+
+      if (disconnected && socketLost) {
+        // The server stopped waiting for an answer, so hide the stale prompt.
+        this.isManualSync = false;
+        this.manualSyncData = null;
+      }
+      this.errorMessage = disconnected
+        ? "Server has disconnected. Please refresh the page and restart the process."
+        : undefined;
     },
 
     onSyncProgress(progress: SyncProgress): void {
