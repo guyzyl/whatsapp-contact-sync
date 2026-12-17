@@ -15,7 +15,11 @@ const getGooglePhotoAsBase64 = async (googleContact: SimpleContact): Promise<str
   if (!googleContact.photoUrl) {
     return null;
   }
-  const googlePhotoData = await fetch(googleContact.photoUrl);
+  // The People API photo URL is a 100px thumbnail by default; request a size
+  // comparable to WhatsApp's photos so the manual comparison is fair.
+  const photoUrl = new URL(googleContact.photoUrl);
+  photoUrl.searchParams.set("sz", "640");
+  const googlePhotoData = await fetch(photoUrl);
   const googlePhotoBlob = await googlePhotoData.blob();
   const googlePhotoArrayBuffer = await googlePhotoBlob.arrayBuffer();
   return googlePhotoArrayBuffer.byteLength !== 0 ? Buffer.from(googlePhotoArrayBuffer).toString("base64") : null;
