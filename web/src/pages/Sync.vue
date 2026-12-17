@@ -45,8 +45,10 @@ export default defineComponent({
 
     checkServerDisconnected() {
       // Display an error message if the server has disconnected.
+      // No progress arrives while the server waits for a manual confirmation.
       this.errorMessage =
         this.lastSyncReceived &&
+        !this.manualSyncData &&
         this.syncProgress !== 100 &&
         Date.now() - this.lastSyncReceived > 30 * 1000
           ? "Server has disconnected. Please refresh the page and restart the process."
@@ -81,6 +83,8 @@ export default defineComponent({
     onPhotoConfirm(accept: boolean): void {
       this.isManualSyncLoading = true;
       this.manualSyncData = null;
+      // Restart the disconnect countdown from the user's answer.
+      this.lastSyncReceived = Date.now();
       sendEvent(EventType.SyncPhotoConfirm, { accept });
     },
   },
