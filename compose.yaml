@@ -4,8 +4,19 @@ services:
     restart: unless-stopped
     env_file:
       - ./server/.env
+    environment:
+      DATA_DIR: /data
+      SESSION_MAX_AGE_HOURS: ${SESSION_MAX_AGE_HOURS:-720}
     ports:
       - "${WEB_PORT:-80}:80"
+    # Chromium stores the host name in its profile lock; keep it stable so a
+    # recreated container can reopen the saved WhatsApp profile.
+    hostname: whasync
     # Docker's default 64MB /dev/shm can run out during a large sync and crash
     # the bundled Chromium.
     shm_size: 1gb
+    volumes:
+      - whasync_data:/data
+
+volumes:
+  whasync_data:

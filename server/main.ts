@@ -1,3 +1,4 @@
+import path from "path";
 import cors from "cors";
 import express from "express";
 import { Request, Response } from "express";
@@ -6,14 +7,17 @@ import bodyParser from "body-parser";
 import cookieParser from "cookie-parser";
 import session from "express-session";
 import MemoryStore from "memorystore";
+import FileStoreFactory from "session-file-store";
 
 import winston from "winston";
 import expressWinston from "express-winston";
 
 import router from "./routes/api";
+import { dataDir } from "./src/config";
 
 let ews = expressWs(express());
 const mStore = MemoryStore(session);
+const FileStore = FileStoreFactory(session);
 const app = ews.app;
 const port = 8080;
 
@@ -32,16 +36,23 @@ app.use(
 );
 
 const secret = process.env.SESSION_SECRET || "secret";
+const sessionMaxAgeHours = Number(process.env.SESSION_MAX_AGE_HOURS) || 24;
 app.use(bodyParser.json());
 app.use(cookieParser(secret));
 app.use(
   session({
     secret: secret,
-    store: new mStore({
-      checkPeriod: 86400000, // Prune expired entries every 24h
-    }),
+    store: dataDir
+      ? new FileStore({
+          path: path.join(dataDir, "sessions"),
+          ttl: sessionMaxAgeHours * 60 * 60,
+          secret,
+        })
+      : new mStore({
+          checkPeriod: 86400000, // Prune expired entries every 24h
+        }),
     cookie: {
-      maxAge: 24 * 60 * 60 * 1000, // 24 hours
+      maxAge: sessionMaxAgeHours * 60 * 60 * 1000,
       httpOnly: false,
       secure: isProd,
     },

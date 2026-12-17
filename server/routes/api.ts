@@ -10,9 +10,13 @@ import { WAState } from "whatsapp-web.js";
 import { SessionStatus, SyncOptions } from "../../interfaces/api";
 import { initWhatsApp } from "../src/whatsapp";
 import { initSync } from "../src/sync";
-import { generateGoogleAuthUrl, getOAuth2ClientFromCode } from "../src/gapi";
+import {
+  generateGoogleAuthUrl,
+  getOAuth2ClientFromCode,
+  getOAuth2ClientFromTokens,
+} from "../src/gapi";
 import { deleteFromCache, getFromCache, setInCache } from "../src/cache";
-import { enforcePayments } from "../src/config";
+import { dataDir, enforcePayments } from "../src/config";
 import { checkPurchase } from "../src/payments";
 
 // Based on https://github.com/HenningM/express-ws/issues/86
@@ -61,6 +65,16 @@ router.ws("/ws", (ws: WebSocket, req: Request) => {
 
 // Used by route guard
 router.get("/status", async (req: Request, res: Response) => {
+  if (
+    getFromCache(req.sessionID, "gauth") === undefined &&
+    req.session.googleTokens
+  )
+    setInCache(
+      req.sessionID,
+      "gauth",
+      getOAuth2ClientFromTokens(req.session.googleTokens)
+    );
+
   let whatsappConnected = false;
   try {
     whatsappConnected =
@@ -118,6 +132,7 @@ router.get("/google_callback", async (req: Request, res: Response) => {
   try {
     const gAuth = await getOAuth2ClientFromCode(code as string, redirectUri);
     setInCache(req.sessionID, "gauth", gAuth);
+    if (dataDir) req.session.googleTokens = gAuth.credentials;
     res.redirect("/options");
   } catch (e) {
     res.redirect("/?error=google_token_exchange_failed");

@@ -1,6 +1,8 @@
+import path from "path";
 import {
   Client,
   Contact,
+  LocalAuth,
   MessageMedia,
 } from "whatsapp-web.js";
 
@@ -9,6 +11,7 @@ import { Base64 } from "./types";
 import { EventType } from "../../interfaces/api";
 import { deleteFromCache, getFromCache } from "./cache";
 import { verifyPurchaseWAId } from "./payments";
+import { dataDir } from "./config";
 import { toE164Digits } from "./phone";
 
 const clientOptions = {
@@ -32,7 +35,17 @@ const clientOptions = {
 };
 
 export function initWhatsApp(id: string): Client {
-  const client = new Client(clientOptions);
+  const client = new Client({
+    ...clientOptions,
+    ...(dataDir
+      ? {
+          authStrategy: new LocalAuth({
+            clientId: id,
+            dataPath: path.join(dataDir, "whatsapp"),
+          }),
+        }
+      : {}),
+  });
 
   client.on("qr", (qr: string) => {
     let ws = getFromCache(id, "ws");

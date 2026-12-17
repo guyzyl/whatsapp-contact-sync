@@ -37,6 +37,17 @@ export async function getOAuth2ClientFromCode(
   return oauth2Client;
 }
 
+export function getOAuth2ClientFromTokens(
+  tokens: Auth.Credentials
+): Auth.OAuth2Client {
+  const oauth2Client = new google.auth.OAuth2(
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_SECRET
+  );
+  oauth2Client.setCredentials(tokens);
+  return oauth2Client;
+}
+
 export async function listContacts(
   auth: Auth.OAuth2Client
 ): Promise<SimpleContact[]> {
