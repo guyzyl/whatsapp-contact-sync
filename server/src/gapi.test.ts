@@ -16,18 +16,99 @@ function httpError(status: number, headers?: Record<string, string>): Error {
  * transient cases instant.
  */
 function loadGapiWith(updateContactPhoto: UpdatePhoto): GapiModule {
+  return loadGapiWithGoogle({
+    people: () => ({ people: { updateContactPhoto } }),
+  });
+}
+
+function loadGapiWithGoogle(google: object): GapiModule {
   const googleapisPath = require.resolve("googleapis");
   require.cache[googleapisPath] = {
-    exports: {
-      google: {
-        people: () => ({ people: { updateContactPhoto } }),
-      },
-    },
+    exports: { google },
   } as NodeModule;
 
   delete require.cache[require.resolve("./gapi")];
   return require("./gapi") as GapiModule;
 }
+
+function restoreGoogleapis(original: NodeModule | undefined): void {
+  const googleapisPath = require.resolve("googleapis");
+  if (original) {
+    require.cache[googleapisPath] = original;
+  } else {
+    delete require.cache[googleapisPath];
+  }
+  delete require.cache[require.resolve("./gapi")];
+}
+
+test("restoreOAuth2Client validates saved Google tokens", async (t) => {
+  const original = require.cache[require.resolve("googleapis")];
+  const loadWithRefresh = (getAccessToken: () => Promise<unknown>) =>
+    loadGapiWithGoogle({
+      auth: {
+        OAuth2: class {
+          credentials: Record<string, unknown> = {};
+          setCredentials(tokens: Record<string, unknown>) {
+            this.credentials = tokens;
+          }
+          async getAccessToken() {
+            // Like google-auth-library, trust a set access token without
+            // contacting Google (expiry checks omitted).
+            if (this.credentials.access_token) return;
+            await getAccessToken.call(this);
+          }
+        },
+      },
+    });
+
+  try {
+    await t.test("returns a client with refreshed credentials", async () => {
+      const { restoreOAuth2Client } = loadWithRefresh(async function (this: any) {
+        this.credentials = { ...this.credentials, access_token: "new" };
+      });
+
+      const client = await restoreOAuth2Client({ refresh_token: "r" });
+      assert.deepEqual(client?.credentials, {
+        refresh_token: "r",
+        access_token: "new",
+      });
+    });
+
+    await t.test("returns undefined when Google rejects the login", async () => {
+      const { restoreOAuth2Client } = loadWithRefresh(async () => {
+        throw httpError(400);
+      });
+
+      assert.equal(await restoreOAuth2Client({ refresh_token: "r" }), undefined);
+    });
+
+    await t.test("checks with Google despite an unexpired saved access token", async () => {
+      const { restoreOAuth2Client } = loadWithRefresh(async () => {
+        throw httpError(400);
+      });
+
+      const restored = await restoreOAuth2Client({
+        refresh_token: "r",
+        access_token: "revoked",
+        expiry_date: Date.now() + 60 * 60 * 1000,
+      });
+      assert.equal(restored, undefined);
+    });
+
+    await t.test("rethrows transient failures", async () => {
+      const error = Object.assign(new Error("socket hang up"), {
+        code: "ECONNRESET",
+      });
+      const { restoreOAuth2Client } = loadWithRefresh(async () => {
+        throw error;
+      });
+
+      await assert.rejects(restoreOAuth2Client({ refresh_token: "r" }), error);
+    });
+  } finally {
+    restoreGoogleapis(original);
+  }
+});
 
 test("updateContactPhoto retries transient Google failures", async (t) => {
   const googleapisPath = require.resolve("googleapis");

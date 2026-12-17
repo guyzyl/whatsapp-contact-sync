@@ -54,8 +54,13 @@ export default defineComponent({
           <br />
           <b>Authorization will take a few seconds after QR code is scanned.</b>
         </p>
-        <div class="qr-placeholder inline-flex w-72 h-72" v-if="!qrData">
-          <button class="center-spinner loading loading-spinner"></button>
+        <div
+          class="qr-placeholder inline-flex w-72 h-72 flex-col justify-center items-center gap-2"
+          v-if="!qrData"
+        >
+          <button class="loading loading-spinner"></button>
+          <!-- A saved login reconnects without showing a QR code. -->
+          <p v-if="waCon">Restoring WhatsApp session</p>
         </div>
         <div class="relative z-0">
           <qrcode-vue
@@ -67,7 +72,7 @@ export default defineComponent({
           ></qrcode-vue>
           <div
             class="absolute inset-0 flex justify-center items-center z-10"
-            v-if="waCon"
+            v-if="waCon && qrData"
           >
             <div class="grid">
               <div
