@@ -31,14 +31,47 @@ declare module "express-session" {
 const router = express.Router({ mergeParams: true });
 patch(router);
 
+// WhatsApp starts and teardowns for a session run one at a time, so two
+// browsers never open the same saved profile. Overlapping restarts share one
+// operation, which stays pending until the new browser has launched, since
+// destroy() can't close a browser that's still starting.
+const pendingWhatsAppOps = new Map<
+  string,
+  { kind: "restart" | "cleanup"; done: Promise<void> }
+>();
+
+function queueWhatsAppOp(
+  sessionID: string,
+  kind: "restart" | "cleanup",
+  op: () => Promise<void>
+): Promise<void> {
+  const pending = pendingWhatsAppOps.get(sessionID);
+  if (pending?.kind === "restart" && kind === "restart") return pending.done;
+
+  // Start right away when nothing is pending; otherwise run after it settles.
+  const done: Promise<void> = (
+    pending ? pending.done.catch(() => {}).then(op) : op()
+  ).finally(() => {
+    if (pendingWhatsAppOps.get(sessionID)?.done === done)
+      pendingWhatsAppOps.delete(sessionID);
+  });
+  pendingWhatsAppOps.set(sessionID, { kind, done });
+  return done;
+}
+
+async function destroyCachedWhatsApp(sessionID: string): Promise<void> {
+  const client = getFromCache(sessionID, "whatsapp");
+  if (client === undefined) return;
+  deleteFromCache(sessionID, "whatsapp");
+  try {
+    await client.destroy();
+  } catch (e) {}
+}
+
 export async function cleanupSession(sessionID: string): Promise<void> {
-  if (getFromCache(sessionID, "whatsapp") !== undefined) {
-    try {
-      const client = getFromCache(sessionID, "whatsapp");
-      deleteFromCache(sessionID, "whatsapp");
-      await client.destroy();
-    } catch (e) {}
-  }
+  await queueWhatsAppOp(sessionID, "cleanup", () =>
+    destroyCachedWhatsApp(sessionID)
+  );
 
   deleteFromCache(sessionID, "gauth");
   deleteFromCache(sessionID, "ws");
@@ -111,33 +144,16 @@ router.get("/status", async (req: Request, res: Response) => {
   res.send(status);
 });
 
-// Concurrent restarts for the same session share one teardown and start, so
-// two browsers never open the same saved WhatsApp profile. The restart stays
-// pending until the new browser has launched, since destroy() can't close a
-// browser that's still starting.
-const pendingWhatsAppRestarts = new Map<string, Promise<void>>();
-
 export function restartWhatsApp(
   sessionID: string,
   start: (id: string) => StartedWhatsApp = initWhatsApp
 ): Promise<void> {
-  let restart = pendingWhatsAppRestarts.get(sessionID);
-  if (!restart) {
-    restart = (async () => {
-      const client = getFromCache(sessionID, "whatsapp");
-      if (client !== undefined) {
-        deleteFromCache(sessionID, "whatsapp");
-        try {
-          await client.destroy();
-        } catch (e) {}
-      }
-      const { client: started, launched } = start(sessionID);
-      setInCache(sessionID, "whatsapp", started);
-      await launched;
-    })().finally(() => pendingWhatsAppRestarts.delete(sessionID));
-    pendingWhatsAppRestarts.set(sessionID, restart);
-  }
-  return restart;
+  return queueWhatsAppOp(sessionID, "restart", async () => {
+    await destroyCachedWhatsApp(sessionID);
+    const { client, launched } = start(sessionID);
+    setInCache(sessionID, "whatsapp", client);
+    await launched;
+  });
 }
 
 router.get("/init_whatsapp", async (req: Request, res: Response) => {
