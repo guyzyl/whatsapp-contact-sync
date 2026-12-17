@@ -6,6 +6,7 @@ import WebSocket from "ws";
 import patch from "express-ws/lib/add-ws-method";
 
 import { WAState } from "whatsapp-web.js";
+import { Auth } from "googleapis";
 
 import { SessionStatus, SyncOptions } from "../../interfaces/api";
 import { initWhatsApp } from "../src/whatsapp";
@@ -18,6 +19,13 @@ import {
 import { deleteFromCache, getFromCache, setInCache } from "../src/cache";
 import { dataDir, enforcePayments } from "../src/config";
 import { checkPurchase } from "../src/payments";
+
+// Declared here rather than in typing-stubs/, which ts-node (npm run dev) doesn't load.
+declare module "express-session" {
+  interface SessionData {
+    googleTokens: Auth.Credentials;
+  }
+}
 
 // Based on https://github.com/HenningM/express-ws/issues/86
 const router = express.Router({ mergeParams: true });
