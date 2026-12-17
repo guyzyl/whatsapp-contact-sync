@@ -22,7 +22,6 @@ export default defineComponent({
     lastSyncReceived: null as number | null,
     showCoffeeButton: true,
     isManualSync: false as boolean | undefined,
-    isManualSyncLoading: false as boolean | undefined,
     manualSyncData: null as ManualSyncData | null,
   }),
 
@@ -75,11 +74,9 @@ export default defineComponent({
 
     onSyncConfirm(data: any): void {
       this.manualSyncData = data;
-      this.isManualSyncLoading = false;
     },
 
     onPhotoConfirm(accept: boolean): void {
-      this.isManualSyncLoading = true;
       this.manualSyncData = null;
       sendEvent(EventType.SyncPhotoConfirm, { accept });
     },
@@ -120,7 +117,7 @@ export default defineComponent({
           <span>{{ errorMessage }}</span>
         </div>
 
-        <div class="flex flex-col items-center my-8" v-if="isManualSync && !isManualSyncLoading">
+        <div class="flex flex-col items-center my-8" v-if="isManualSync && manualSyncData">
           <div class="text-2xl font-bold mb-4">
             {{ manualSyncData?.contactName ?? "Unknown person" }}'s Photo
           </div>
@@ -152,8 +149,9 @@ export default defineComponent({
           </div>
         </div>
 
-        <div class="flex flex-col items-center mt-4 mb-4" v-if="isManualSync && isManualSyncLoading">
-          <span class="text-xl">Loading next contact...</span>
+        <!-- Shown while the server checks contacts, including any it skips. -->
+        <div class="flex flex-col items-center mt-4 mb-4" v-if="isManualSync && !manualSyncData && syncProgress !== 100">
+          <span class="text-xl">Looking for photos to review...</span>
           <span class="loading loading-spinner loading-lg"></span>
         </div>
 
