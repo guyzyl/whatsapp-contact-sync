@@ -12,8 +12,9 @@ export function getFromCache(id: string, key: string): any {
   return sessionCache.get(`${id}-${key}`);
 }
 
-export function setInCache(id: string, key: string, value: any): void {
-  sessionCache.set(`${id}-${key}`, value);
+/** `ttl` overrides the default expiry for this entry; 0 means it never expires. */
+export function setInCache(id: string, key: string, value: any, ttl?: number): void {
+  sessionCache.set(`${id}-${key}`, value, ttl === undefined ? undefined : { ttl });
 }
 
 export function deleteFromCache(id: string, key: string): void {
