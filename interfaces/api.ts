@@ -31,4 +31,5 @@ export interface SessionStatus {
 export interface SyncOptions {
   overwrite_photos?: string; // "true" or "false" (since converted to string via query params)
   manual_sync?: string; // "true" or "false" (since converted to string via query params)
+  resync?: string; // "true" or "false": include contacts whose photo already matches, or that were synced before
 }

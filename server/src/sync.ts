@@ -10,12 +10,18 @@ import { sendEvent, sendMessageAndWait } from "./ws";
 import { SimpleContact } from "./interfaces";
 import { getFromCache } from "./cache";
 import { inferRegion, matchCandidates } from "./phone";
+import { dataDir } from "./config";
+import { SyncHistory } from "./syncHistory";
+import { photosLookAlike } from "./similarity";
 
 const getGooglePhotoAsBase64 = async (googleContact: SimpleContact): Promise<string | null> => {
   if (!googleContact.photoUrl) {
     return null;
   }
   const googlePhotoData = await fetch(googleContact.photoUrl);
+  if (!googlePhotoData.ok) {
+    throw new Error(`Google photo download failed with HTTP ${googlePhotoData.status}`);
+  }
   const googlePhotoBlob = await googlePhotoData.blob();
   const googlePhotoArrayBuffer = await googlePhotoBlob.arrayBuffer();
   return googlePhotoArrayBuffer.byteLength !== 0 ? Buffer.from(googlePhotoArrayBuffer).toString("base64") : null;
@@ -61,6 +67,15 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
   // contacts saved without a `+CC` prefix.
   const region = inferRegion(whatsappClient.info?.wid?.user);
 
+  // With DATA_DIR set, contacts already synced (or kept) with their current
+  // WhatsApp photo are skipped unless the user asked to re-sync them.
+  const whatsappUser = whatsappClient.info?.wid?.user;
+  const history =
+    dataDir && whatsappUser
+      ? await SyncHistory.load(dataDir, whatsappUser)
+      : undefined;
+  const resync = syncOptions.resync === "true";
+
   // For some reason all of the contacts that don't have a photo are at the beginning of the array.
   // This causes the sync to feel slow since no photos show up on the UI.
   // To "fix" this, we shuffle the array so that the contacts without photos are spread out.
@@ -94,13 +109,35 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
         consecutiveUnavailable = 0;
         if (photo === null) break;
 
+        if (!resync && history?.isSynced(googleContact.id, photo)) {
+          photo = null; // Don't show a skipped contact in the progress preview.
+          break;
+        }
+
+        // Shown in the manual prompt, and compared with the WhatsApp photo below.
+        let googlePhoto: string | null = null;
+        if (isManualSync || (googleContact.hasPhoto && !resync)) {
+          try {
+            googlePhoto = await getGooglePhotoAsBase64(googleContact);
+          } catch (e) {
+            // Don't prompt without showing the photo the user would be replacing;
+            // count the contact as failed instead.
+            if (isManualSync) throw e;
+            console.error(`Failed to download Google photo for ${googleContact.id}:`, (e as Error)?.message);
+          }
+        }
+
+        // Google re-encodes uploaded photos, so compare how they look, not their bytes.
+        if (!resync && googleContact.hasPhoto && googlePhoto && photosLookAlike(photo, googlePhoto)) {
+          photo = null;
+          break;
+        }
+
         await limiter.removeTokens(1);
 
         if (isManualSync) {
           let message: any;
           try {
-            const googlePhoto = await getGooglePhotoAsBase64(googleContact);
-
             message = await sendMessageAndWait(ws,
               EventType.SyncConfirm,
               EventType.SyncPhotoConfirm,
@@ -120,6 +157,10 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
         } else {
           await updateContactPhoto(gAuth, googleContact.id, photo);
         }
+
+        // Also recorded when the user keeps the existing photo, so they aren't
+        // asked again about the same WhatsApp photo.
+        await history?.record(googleContact.id, photo);
 
         syncCount++;
 
