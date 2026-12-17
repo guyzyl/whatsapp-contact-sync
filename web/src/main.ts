@@ -12,7 +12,7 @@ import "./index.css";
 import { initWs } from "./services/ws";
 import { SessionStatus } from "../../interfaces/api";
 import { isbot } from "isbot";
-import { setEnforcePayments } from "./settings";
+import { setEnforcePayments, setSyncHistory } from "./settings";
 
 const routes = [
   { path: "/", component: () => import("./pages/Home.vue") },
@@ -44,6 +44,7 @@ router.beforeEach(
     const status: SessionStatus = await response.json();
 
     setEnforcePayments(status.enforcePayments);
+    setSyncHistory(status.syncHistory);
 
     if (
       ["/whatsapp", "/sync", "/gauth", "/options"].includes(to.path) &&

@@ -106,6 +106,7 @@ router.get("/status", async (req: Request, res: Response) => {
     purchased: enforcePayments
       ? getFromCache(req.sessionID, "purchased")
       : true,
+    syncHistory: dataDir !== undefined,
   };
 
   res.send(status);

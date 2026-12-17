@@ -102,6 +102,11 @@ value; it signs the session cookie and encrypts the stored sessions. The volume
 contains your WhatsApp and Google credentials, so treat it (and any backups of
 it) as sensitive.
 
+With Compose, the app also remembers which contacts were synced, or kept
+their existing photo in a manual sync, along with the WhatsApp photo used.
+Later syncs skip those contacts until their WhatsApp photo changes. To include
+them anyway, turn on "Re-sync previously synced contacts" in the sync options.
+
 ```bash
 docker compose logs -f   # View logs
 docker compose down      # Stop (keeps saved logins)
