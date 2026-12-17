@@ -61,15 +61,19 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
   // contacts saved without a `+CC` prefix.
   const region = inferRegion(whatsappClient.info?.wid?.user);
 
+  const isManualSync = syncOptions.manual_sync === "true";
+
   // For some reason all of the contacts that don't have a photo are at the beginning of the array.
   // This causes the sync to feel slow since no photos show up on the UI.
   // To "fix" this, we shuffle the array so that the contacts without photos are spread out.
-  const shuffledGoogleContacts = googleContacts.sort(() => Math.random() - 0.5);
+  // Manual sync shows one contact at a time instead, so keep it in a predictable
+  // alphabetical order.
+  const orderedGoogleContacts = isManualSync
+    ? googleContacts.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
+    : googleContacts.sort(() => Math.random() - 0.5);
 
-  for (const [index, googleContact] of shuffledGoogleContacts.entries()) {
+  for (const [index, googleContact] of orderedGoogleContacts.entries()) {
     if (ws.readyState !== WebSocket.OPEN) return; // Stop sync if user disconnected.
-
-    const isManualSync = syncOptions.manual_sync === "true";
 
     if (!isManualSync && syncOptions.overwrite_photos === "false" && googleContact.hasPhoto)
       continue;
