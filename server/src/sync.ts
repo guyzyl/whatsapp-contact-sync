@@ -4,7 +4,7 @@ import { RateLimiter } from "limiter";
 import { Client } from "whatsapp-web.js";
 
 import { EventType, SyncOptions } from "../../interfaces/api";
-import { listContacts, updateContactPhoto } from "./gapi";
+import { listContacts, photoUrlAtSize, updateContactPhoto } from "./gapi";
 import { downloadFile, loadContacts, WhatsAppUnavailableError } from "./whatsapp";
 import { sendEvent, sendMessageAndWait } from "./ws";
 import { SimpleContact } from "./interfaces";
@@ -15,11 +15,7 @@ const getGooglePhotoAsBase64 = async (googleContact: SimpleContact): Promise<str
   if (!googleContact.photoUrl) {
     return null;
   }
-  // The People API photo URL is a 100px thumbnail by default; request a size
-  // comparable to WhatsApp's photos so the manual comparison is fair.
-  const photoUrl = new URL(googleContact.photoUrl);
-  photoUrl.searchParams.set("sz", "640");
-  const googlePhotoData = await fetch(photoUrl);
+  const googlePhotoData = await fetch(photoUrlAtSize(googleContact.photoUrl, 640));
   const googlePhotoBlob = await googlePhotoData.blob();
   const googlePhotoArrayBuffer = await googlePhotoBlob.arrayBuffer();
   return googlePhotoArrayBuffer.byteLength !== 0 ? Buffer.from(googlePhotoArrayBuffer).toString("base64") : null;

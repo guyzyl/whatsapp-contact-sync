@@ -37,6 +37,19 @@ export async function getOAuth2ClientFromCode(
   return oauth2Client;
 }
 
+/**
+ * People API photo URLs are 100px thumbnails by default. Contact photos end in
+ * a size option (`.../contacts/<id>=s100`), and Google ignores the documented
+ * `sz` parameter on them; other photo URLs take `sz`. Google never upscales,
+ * so the result is at most the stored photo's size.
+ */
+export function photoUrlAtSize(url: string, size: number): string {
+  if (/=s\d+$/.test(url)) return url.replace(/=s\d+$/, `=s${size}`);
+  const sized = new URL(url);
+  sized.searchParams.set("sz", String(size));
+  return sized.toString();
+}
+
 export async function listContacts(
   auth: Auth.OAuth2Client
 ): Promise<SimpleContact[]> {
