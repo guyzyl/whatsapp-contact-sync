@@ -18,11 +18,21 @@ export function sendEvent(
 
 export function sendMessageAndWait(ws: WebSocket, eventToSend: EventType, eventToWaitFor: EventType, message: any): Promise<any> {
   return new Promise((resolve, reject) => {
+    if (ws?.readyState !== WebSocket.OPEN) {
+      reject(new Error(`WebSocket not open; cannot send "${eventToSend}"`));
+      return;
+    }
+
+    const cleanup = () => {
+      ws.off('message', handleMessage);
+      ws.off('close', handleClose);
+    };
+
     const handleMessage = (data: any) => {
       try {
         const parsed = JSON.parse(data.toString());
         if (parsed?.type === eventToWaitFor) {
-          ws.off('message', handleMessage);
+          cleanup();
           resolve(parsed.data);
         }
       } catch (e) {
@@ -31,13 +41,16 @@ export function sendMessageAndWait(ws: WebSocket, eventToSend: EventType, eventT
       }
     };
 
+    // Wait for the user's response for as long as they stay connected, rather
+    // than a fixed timeout, so a slow decision isn't silently skipped.
+    const handleClose = () => {
+      cleanup();
+      reject(new Error(`WebSocket closed while waiting for "${eventToWaitFor}" event after sending "${eventToSend}"`));
+    };
+
     ws.on('message', handleMessage);
+    ws.on('close', handleClose);
 
     sendEvent(ws, eventToSend, message);
-
-    setTimeout(() => {
-      ws.off('message', handleMessage);
-      reject(new Error(`Timeout waiting for WS response for "${eventToWaitFor}" event after sending "${eventToSend}"`));
-    }, 30000);
   });
 }
