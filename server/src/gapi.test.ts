@@ -92,3 +92,17 @@ test("updateContactPhoto retries transient Google failures", async (t) => {
     delete require.cache[require.resolve("./gapi")];
   }
 });
+
+test("photoUrlAtSize resizes both People API photo URL formats", () => {
+  const { photoUrlAtSize } = require("./gapi") as GapiModule;
+
+  // Contact photos carry the size in the path and ignore `sz`.
+  assert.equal(
+    photoUrlAtSize("https://lh3.googleusercontent.com/contacts/ABC123=s100", 640),
+    "https://lh3.googleusercontent.com/contacts/ABC123=s640"
+  );
+  assert.equal(
+    photoUrlAtSize("https://lh3.googleusercontent.com/a/XYZ/s100/photo.jpg", 640),
+    "https://lh3.googleusercontent.com/a/XYZ/s100/photo.jpg?sz=640"
+  );
+});
