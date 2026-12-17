@@ -104,8 +104,10 @@ it) as sensitive.
 
 With Compose, the app also remembers which contacts were synced, or kept
 their existing photo in a manual sync, along with the WhatsApp photo used.
-Later syncs skip those contacts until their WhatsApp photo changes. To include
-them anyway, turn on "Re-sync previously synced contacts" in the sync options.
+Later syncs skip those contacts until their WhatsApp photo changes. Contacts
+whose Google photo already looks the same as their WhatsApp photo are skipped
+too, with or without Compose. To include them anyway, turn on "Re-sync
+previously synced contacts" in the sync options.
 
 ```bash
 docker compose logs -f   # View logs

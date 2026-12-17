@@ -1,13 +1,11 @@
 <script lang="ts">
 import { defineComponent } from "vue";
-import { syncHistory } from "../settings";
 
 interface Option {
   title: string;
   description: string;
   target: string;
   value: boolean;
-  hidden?: boolean;
   onChange?: (options: Option[]) => (event: Event) => void;
 }
 
@@ -38,25 +36,13 @@ export default defineComponent({
       {
         title: "Re-sync previously synced contacts",
         description:
-          "If enabled, contacts already synced (or kept) with their current WhatsApp photo are included again.",
+          "If enabled, contacts whose Google photo already matches their WhatsApp photo, or that were synced or kept before, are included again.",
         target: "resync",
         value: false,
-        // Shown only when the server remembers previous syncs.
-        hidden: true,
       },
     ] as Option[],
   }),
-  computed: {
-    visibleOptions(): Option[] {
-      return this.options.filter((o) => !o.hidden);
-    },
-  },
-  mounted() {
-    syncHistory.then((enabled) => {
-      const resync = this.options.find((o) => o.target === "resync");
-      if (resync) resync.hidden = !enabled;
-    });
-  },
+  mounted() {},
   methods: {
     startSync() {
       const searchParams = new URLSearchParams();
@@ -77,7 +63,7 @@ export default defineComponent({
 
         <div class="form-control pt-6 flex flex-col">
           <label
-            v-for="option in visibleOptions"
+            v-for="option in options"
             :key="option.target"
             class="label cursor-pointer mb-2 justify-between"
           >

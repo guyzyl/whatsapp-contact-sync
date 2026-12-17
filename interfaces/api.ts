@@ -26,11 +26,10 @@ export interface SessionStatus {
   googleConnected: boolean;
   enforcePayments: boolean;
   purchased: boolean;
-  syncHistory: boolean; // Whether previously synced contacts are remembered (DATA_DIR is set)
 }
 
 export interface SyncOptions {
   overwrite_photos?: string; // "true" or "false" (since converted to string via query params)
   manual_sync?: string; // "true" or "false" (since converted to string via query params)
-  resync?: string; // "true" or "false": include contacts already synced with their current WhatsApp photo
+  resync?: string; // "true" or "false": include contacts whose photo already matches, or that were synced before
 }

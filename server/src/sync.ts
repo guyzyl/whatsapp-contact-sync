@@ -12,6 +12,7 @@ import { getFromCache } from "./cache";
 import { inferRegion, matchCandidates } from "./phone";
 import { dataDir } from "./config";
 import { SyncHistory } from "./syncHistory";
+import { photosLookAlike } from "./similarity";
 
 const getGooglePhotoAsBase64 = async (googleContact: SimpleContact): Promise<string | null> => {
   if (!googleContact.photoUrl) {
@@ -110,13 +111,27 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
           break;
         }
 
+        // Shown in the manual prompt, and compared with the WhatsApp photo below.
+        let googlePhoto: string | null = null;
+        if (isManualSync || (googleContact.hasPhoto && !resync)) {
+          try {
+            googlePhoto = await getGooglePhotoAsBase64(googleContact);
+          } catch (e) {
+            console.error(`Failed to download Google photo for ${googleContact.id}:`, (e as Error)?.message);
+          }
+        }
+
+        // Google re-encodes uploaded photos, so compare how they look, not their bytes.
+        if (!resync && googleContact.hasPhoto && googlePhoto && photosLookAlike(photo, googlePhoto)) {
+          photo = null;
+          break;
+        }
+
         await limiter.removeTokens(1);
 
         if (isManualSync) {
           let message: any;
           try {
-            const googlePhoto = await getGooglePhotoAsBase64(googleContact);
-
             message = await sendMessageAndWait(ws,
               EventType.SyncConfirm,
               EventType.SyncPhotoConfirm,
