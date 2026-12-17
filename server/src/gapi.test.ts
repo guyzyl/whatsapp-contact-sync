@@ -52,6 +52,9 @@ test("restoreOAuth2Client validates saved Google tokens", async (t) => {
             this.credentials = tokens;
           }
           async getAccessToken() {
+            // Like google-auth-library, trust a set access token without
+            // contacting Google (expiry checks omitted).
+            if (this.credentials.access_token) return;
             await getAccessToken.call(this);
           }
         },
@@ -77,6 +80,19 @@ test("restoreOAuth2Client validates saved Google tokens", async (t) => {
       });
 
       assert.equal(await restoreOAuth2Client({ refresh_token: "r" }), undefined);
+    });
+
+    await t.test("checks with Google despite an unexpired saved access token", async () => {
+      const { restoreOAuth2Client } = loadWithRefresh(async () => {
+        throw httpError(400);
+      });
+
+      const restored = await restoreOAuth2Client({
+        refresh_token: "r",
+        access_token: "revoked",
+        expiry_date: Date.now() + 60 * 60 * 1000,
+      });
+      assert.equal(restored, undefined);
     });
 
     await t.test("rethrows transient failures", async () => {

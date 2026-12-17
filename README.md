@@ -98,7 +98,9 @@ by default; set `SESSION_MAX_AGE_HOURS` to change it (for example,
 `SESSION_MAX_AGE_HOURS=168 docker compose up -d`). While your Google OAuth app
 is in "Testing" publishing status, Google expires its login after 7 days
 regardless. Optionally, set `SESSION_SECRET` in `server/.env` to a long random
-value; it signs the session cookie and encrypts the stored sessions.
+value; it signs the session cookie and encrypts the stored sessions. The volume
+contains your WhatsApp and Google credentials, so treat it (and any backups of
+it) as sensitive.
 
 ```bash
 docker compose logs -f   # View logs

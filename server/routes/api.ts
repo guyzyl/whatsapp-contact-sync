@@ -116,7 +116,8 @@ router.get("/init_whatsapp", async (req: Request, res: Response) => {
     try {
       const client = getFromCache(req.sessionID, "whatsapp");
       deleteFromCache(req.sessionID, "whatsapp");
-      client.destroy();
+      // Wait for the old browser to close; a saved profile can't be opened twice.
+      await client.destroy();
     } catch (e) {}
 
   const client = initWhatsApp(req.sessionID);

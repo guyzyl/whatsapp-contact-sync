@@ -14,6 +14,7 @@ import expressWinston from "express-winston";
 
 import router from "./routes/api";
 import { dataDir } from "./src/config";
+import { removeOrphanedWhatsAppProfiles } from "./src/profiles";
 
 let ews = expressWs(express());
 const mStore = MemoryStore(session);
@@ -94,3 +95,16 @@ app.use(routePrefix, router);
 app.listen(port, "0.0.0.0", () => {
   console.log(`Listening on port ${port}`);
 });
+
+if (dataDir) {
+  const dir = dataDir;
+  const removeProfiles = () =>
+    removeOrphanedWhatsAppProfiles(dir).catch((e) =>
+      console.error(
+        "Failed to remove expired WhatsApp profiles:",
+        e instanceof Error ? e.message : "Unknown error"
+      )
+    );
+  void removeProfiles();
+  setInterval(removeProfiles, 60 * 60 * 1000);
+}
