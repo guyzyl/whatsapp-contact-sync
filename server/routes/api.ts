@@ -13,7 +13,7 @@ import { initSync } from "../src/sync";
 import {
   generateGoogleAuthUrl,
   getOAuth2ClientFromCode,
-  getOAuth2ClientFromTokens,
+  restoreOAuth2Client,
 } from "../src/gapi";
 import { deleteFromCache, getFromCache, setInCache } from "../src/cache";
 import { dataDir, enforcePayments } from "../src/config";
@@ -65,15 +65,24 @@ router.ws("/ws", (ws: WebSocket, req: Request) => {
 
 // Used by route guard
 router.get("/status", async (req: Request, res: Response) => {
-  if (
-    getFromCache(req.sessionID, "gauth") === undefined &&
-    req.session.googleTokens
-  )
-    setInCache(
-      req.sessionID,
-      "gauth",
-      getOAuth2ClientFromTokens(req.session.googleTokens)
-    );
+  const savedTokens = req.session.googleTokens;
+  if (getFromCache(req.sessionID, "gauth") === undefined && savedTokens) {
+    try {
+      const gAuth = await restoreOAuth2Client(savedTokens);
+      if (gAuth) {
+        req.session.googleTokens = gAuth.credentials;
+        setInCache(req.sessionID, "gauth", gAuth);
+      } else {
+        delete req.session.googleTokens;
+      }
+    } catch (e) {
+      // Keep the tokens so a transient failure is retried on the next check.
+      console.error(
+        "Failed to restore Google login:",
+        e instanceof Error ? e.message : "Unknown error"
+      );
+    }
+  }
 
   let whatsappConnected = false;
   try {

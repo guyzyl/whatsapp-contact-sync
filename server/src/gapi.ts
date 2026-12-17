@@ -37,14 +37,27 @@ export async function getOAuth2ClientFromCode(
   return oauth2Client;
 }
 
-export function getOAuth2ClientFromTokens(
+/**
+ * Recreates an OAuth2 client from saved tokens and refreshes the access token
+ * if it has expired. Returns `undefined` if Google no longer accepts the
+ * login (for example, it was revoked or the refresh token expired).
+ */
+export async function restoreOAuth2Client(
   tokens: Auth.Credentials
-): Auth.OAuth2Client {
+): Promise<Auth.OAuth2Client | undefined> {
   const oauth2Client = new google.auth.OAuth2(
     process.env.GOOGLE_CLIENT_ID,
     process.env.GOOGLE_CLIENT_SECRET
   );
   oauth2Client.setCredentials(tokens);
+  try {
+    await oauth2Client.getAccessToken();
+  } catch (e) {
+    const status = (e as { response?: { status?: number } })?.response?.status;
+    if (status === 400 || status === 401 || !tokens.refresh_token)
+      return undefined;
+    throw e;
+  }
   return oauth2Client;
 }
 
