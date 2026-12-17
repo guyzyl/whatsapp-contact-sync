@@ -38,6 +38,16 @@ test("different photos don't look alike", () => {
   assert.equal(photosLookAlike(photo(640, portrait), photo(640, landscape)), false);
 });
 
+test("photos without left-to-right detail are never treated as alike", () => {
+  const red = photo(64, () => [200, 30, 30]);
+  const blue = photo(64, () => [30, 30, 200]);
+  assert.equal(photosLookAlike(red, blue), false);
+
+  const darkTop = photo(64, (_x, y) => [255 * y, 255 * y, 255 * y]);
+  const lightTop = photo(64, (_x, y) => [255 * (1 - y), 255 * (1 - y), 255 * (1 - y)]);
+  assert.equal(photosLookAlike(darkTop, lightTop), false);
+});
+
 test("photos that can't be decoded never look alike", () => {
   const notJpeg = Buffer.from("not a jpeg").toString("base64");
   assert.equal(photosLookAlike(notJpeg, notJpeg), false);

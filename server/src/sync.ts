@@ -19,6 +19,9 @@ const getGooglePhotoAsBase64 = async (googleContact: SimpleContact): Promise<str
     return null;
   }
   const googlePhotoData = await fetch(googleContact.photoUrl);
+  if (!googlePhotoData.ok) {
+    throw new Error(`Google photo download failed with HTTP ${googlePhotoData.status}`);
+  }
   const googlePhotoBlob = await googlePhotoData.blob();
   const googlePhotoArrayBuffer = await googlePhotoBlob.arrayBuffer();
   return googlePhotoArrayBuffer.byteLength !== 0 ? Buffer.from(googlePhotoArrayBuffer).toString("base64") : null;
@@ -117,6 +120,9 @@ export async function initSync(id: string, syncOptions: SyncOptions) {
           try {
             googlePhoto = await getGooglePhotoAsBase64(googleContact);
           } catch (e) {
+            // Don't prompt without showing the photo the user would be replacing;
+            // count the contact as failed instead.
+            if (isManualSync) throw e;
             console.error(`Failed to download Google photo for ${googleContact.id}:`, (e as Error)?.message);
           }
         }
