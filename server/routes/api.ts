@@ -9,7 +9,7 @@ import { WAState } from "whatsapp-web.js";
 import { Auth } from "googleapis";
 
 import { SessionStatus, SyncOptions } from "../../interfaces/api";
-import { initWhatsApp } from "../src/whatsapp";
+import { initWhatsApp, StartedWhatsApp } from "../src/whatsapp";
 import { initSync } from "../src/sync";
 import {
   generateGoogleAuthUrl,
@@ -113,12 +113,14 @@ router.get("/status", async (req: Request, res: Response) => {
 });
 
 // Concurrent restarts for the same session share one teardown and start, so
-// two browsers never open the same saved WhatsApp profile.
+// two browsers never open the same saved WhatsApp profile. The restart stays
+// pending until the new browser has launched, since destroy() can't close a
+// browser that's still starting.
 const pendingWhatsAppRestarts = new Map<string, Promise<void>>();
 
 export function restartWhatsApp(
   sessionID: string,
-  start: (id: string) => object = initWhatsApp
+  start: (id: string) => StartedWhatsApp = initWhatsApp
 ): Promise<void> {
   let restart = pendingWhatsAppRestarts.get(sessionID);
   if (!restart) {
@@ -130,7 +132,9 @@ export function restartWhatsApp(
           await client.destroy();
         } catch (e) {}
       }
-      setInCache(sessionID, "whatsapp", start(sessionID));
+      const { client: started, launched } = start(sessionID);
+      setInCache(sessionID, "whatsapp", started);
+      await launched;
     })().finally(() => pendingWhatsAppRestarts.delete(sessionID));
     pendingWhatsAppRestarts.set(sessionID, restart);
   }

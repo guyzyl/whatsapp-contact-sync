@@ -34,17 +34,37 @@ const clientOptions = {
   webVersionCache: { type: "none" } as const,
 };
 
-export function initWhatsApp(id: string): Client {
+export interface StartedWhatsApp {
+  client: Client;
+  /** Settles once the browser has launched (so destroy() can close it) or startup failed. */
+  launched: Promise<void>;
+}
+
+export function initWhatsApp(id: string): StartedWhatsApp {
+  let markLaunched!: () => void;
+  const launched = new Promise<void>((resolve) => (markLaunched = resolve));
+
+  let authStrategy: LocalAuth | undefined;
+  if (dataDir) {
+    authStrategy = new LocalAuth({
+      clientId: id,
+      dataPath: path.join(dataDir, "whatsapp"),
+    });
+    // whatsapp-web.js assigns the client's browser right before this hook runs.
+    const afterBrowserInitialized =
+      authStrategy.afterBrowserInitialized.bind(authStrategy);
+    authStrategy.afterBrowserInitialized = async () => {
+      markLaunched();
+      await afterBrowserInitialized();
+    };
+  } else {
+    // Without a saved profile, overlapping browsers don't conflict.
+    markLaunched();
+  }
+
   const client = new Client({
     ...clientOptions,
-    ...(dataDir
-      ? {
-          authStrategy: new LocalAuth({
-            clientId: id,
-            dataPath: path.join(dataDir, "whatsapp"),
-          }),
-        }
-      : {}),
+    ...(authStrategy ? { authStrategy } : {}),
   });
 
   client.on("qr", (qr: string) => {
@@ -96,6 +116,10 @@ export function initWhatsApp(id: string): Client {
   client.on("auth_failure", (msg) => { });
 
   client.initialize().catch((e) => {
+    markLaunched();
+    // A client that was replaced or cleaned up fails once its browser closes;
+    // there's nothing to report for it.
+    if (getFromCache(id, "whatsapp") !== client) return;
     console.error(
       "WhatsApp client initialization failed:",
       e instanceof Error ? e.message : "Unknown error"
@@ -105,7 +129,7 @@ export function initWhatsApp(id: string): Client {
     client.destroy().catch(() => {});
     sendEvent(ws, EventType.Redirect, "/contribute?show_error=true");
   });
-  return client;
+  return { client, launched };
 }
 
 export async function loadContacts(
