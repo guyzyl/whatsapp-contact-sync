@@ -111,17 +111,33 @@ router.get("/status", async (req: Request, res: Response) => {
   res.send(status);
 });
 
-router.get("/init_whatsapp", async (req: Request, res: Response) => {
-  if (getFromCache(req.sessionID, "whatsapp") !== undefined)
-    try {
-      const client = getFromCache(req.sessionID, "whatsapp");
-      deleteFromCache(req.sessionID, "whatsapp");
-      // Wait for the old browser to close; a saved profile can't be opened twice.
-      await client.destroy();
-    } catch (e) {}
+// Concurrent restarts for the same session share one teardown and start, so
+// two browsers never open the same saved WhatsApp profile.
+const pendingWhatsAppRestarts = new Map<string, Promise<void>>();
 
-  const client = initWhatsApp(req.sessionID);
-  setInCache(req.sessionID, "whatsapp", client);
+export function restartWhatsApp(
+  sessionID: string,
+  start: (id: string) => object = initWhatsApp
+): Promise<void> {
+  let restart = pendingWhatsAppRestarts.get(sessionID);
+  if (!restart) {
+    restart = (async () => {
+      const client = getFromCache(sessionID, "whatsapp");
+      if (client !== undefined) {
+        deleteFromCache(sessionID, "whatsapp");
+        try {
+          await client.destroy();
+        } catch (e) {}
+      }
+      setInCache(sessionID, "whatsapp", start(sessionID));
+    })().finally(() => pendingWhatsAppRestarts.delete(sessionID));
+    pendingWhatsAppRestarts.set(sessionID, restart);
+  }
+  return restart;
+}
+
+router.get("/init_whatsapp", async (req: Request, res: Response) => {
+  await restartWhatsApp(req.sessionID);
   res.send("{}");
 });
 
