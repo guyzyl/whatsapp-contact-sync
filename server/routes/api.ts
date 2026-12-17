@@ -6,27 +6,34 @@ import WebSocket from "ws";
 import patch from "express-ws/lib/add-ws-method";
 
 import { WAState } from "whatsapp-web.js";
+import { Auth } from "googleapis";
 
 import { SessionStatus, SyncOptions } from "../../interfaces/api";
 import { initWhatsApp } from "../src/whatsapp";
+import { restartWhatsApp, teardownWhatsApp } from "../src/whatsappLifecycle";
 import { initSync } from "../src/sync";
-import { generateGoogleAuthUrl, getOAuth2ClientFromCode } from "../src/gapi";
+import {
+  generateGoogleAuthUrl,
+  getOAuth2ClientFromCode,
+  restoreOAuth2Client,
+} from "../src/gapi";
 import { deleteFromCache, getFromCache, setInCache } from "../src/cache";
-import { enforcePayments } from "../src/config";
+import { dataDir, enforcePayments } from "../src/config";
 import { checkPurchase } from "../src/payments";
+
+// Declared here rather than in typing-stubs/, which ts-node (npm run dev) doesn't load.
+declare module "express-session" {
+  interface SessionData {
+    googleTokens: Auth.Credentials;
+  }
+}
 
 // Based on https://github.com/HenningM/express-ws/issues/86
 const router = express.Router({ mergeParams: true });
 patch(router);
 
 export async function cleanupSession(sessionID: string): Promise<void> {
-  if (getFromCache(sessionID, "whatsapp") !== undefined) {
-    try {
-      const client = getFromCache(sessionID, "whatsapp");
-      deleteFromCache(sessionID, "whatsapp");
-      await client.destroy();
-    } catch (e) {}
-  }
+  await teardownWhatsApp(sessionID);
 
   deleteFromCache(sessionID, "gauth");
   deleteFromCache(sessionID, "ws");
@@ -61,6 +68,25 @@ router.ws("/ws", (ws: WebSocket, req: Request) => {
 
 // Used by route guard
 router.get("/status", async (req: Request, res: Response) => {
+  const savedTokens = req.session.googleTokens;
+  if (getFromCache(req.sessionID, "gauth") === undefined && savedTokens) {
+    try {
+      const gAuth = await restoreOAuth2Client(savedTokens);
+      if (gAuth) {
+        req.session.googleTokens = gAuth.credentials;
+        setInCache(req.sessionID, "gauth", gAuth);
+      } else {
+        delete req.session.googleTokens;
+      }
+    } catch (e) {
+      // Keep the tokens so a transient failure is retried on the next check.
+      console.error(
+        "Failed to restore Google login:",
+        e instanceof Error ? e.message : "Unknown error"
+      );
+    }
+  }
+
   let whatsappConnected = false;
   try {
     whatsappConnected =
@@ -75,21 +101,14 @@ router.get("/status", async (req: Request, res: Response) => {
     purchased: enforcePayments
       ? getFromCache(req.sessionID, "purchased")
       : true,
+    syncHistory: dataDir !== undefined,
   };
 
   res.send(status);
 });
 
 router.get("/init_whatsapp", async (req: Request, res: Response) => {
-  if (getFromCache(req.sessionID, "whatsapp") !== undefined)
-    try {
-      const client = getFromCache(req.sessionID, "whatsapp");
-      deleteFromCache(req.sessionID, "whatsapp");
-      client.destroy();
-    } catch (e) {}
-
-  const client = initWhatsApp(req.sessionID);
-  setInCache(req.sessionID, "whatsapp", client);
+  await restartWhatsApp(req.sessionID, initWhatsApp);
   res.send("{}");
 });
 
@@ -118,6 +137,7 @@ router.get("/google_callback", async (req: Request, res: Response) => {
   try {
     const gAuth = await getOAuth2ClientFromCode(code as string, redirectUri);
     setInCache(req.sessionID, "gauth", gAuth);
+    if (dataDir) req.session.googleTokens = gAuth.credentials;
     res.redirect("/options");
   } catch (e) {
     res.redirect("/?error=google_token_exchange_failed");
