@@ -64,6 +64,29 @@ test("a restart during a pending browser launch waits for it", async () => {
   assert.equal(getFromCache(id, "whatsapp"), started[1]);
 });
 
+test("a restart during session cleanup waits for its teardown", async () => {
+  const id = `restart-cleanup-test-${Date.now()}-${Math.random()}`;
+  let finishDestroy!: () => void;
+  setInCache(id, "whatsapp", {
+    destroy: () => new Promise<void>((resolve) => (finishDestroy = resolve)),
+  });
+  const { start, started, launches } = fakeStart();
+
+  const cleanup = cleanupSession(id);
+  const restart = restartWhatsApp(id, start);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(started.length, 0, "waits for the old browser to close");
+
+  finishDestroy();
+  await cleanup;
+  await new Promise((resolve) => setImmediate(resolve));
+  launches[0]();
+  await restart;
+
+  assert.equal(started.length, 1);
+  assert.equal(getFromCache(id, "whatsapp"), started[0]);
+});
+
 test("cleanup swallows a rejecting client.destroy() and still clears the session", async () => {
   const id = `cleanup-test-${Date.now()}-${Math.random()}`;
   const unhandled: unknown[] = [];
