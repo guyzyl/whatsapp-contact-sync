@@ -1,0 +1,11 @@
+services:
+  whasync:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    ports:
+      - "${WEB_PORT:-80}:80"
+    # Docker's default 64MB /dev/shm can run out during a large sync and crash
+    # the bundled Chromium.
+    shm_size: 1gb

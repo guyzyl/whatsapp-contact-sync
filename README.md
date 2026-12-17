@@ -80,27 +80,19 @@ The server build uses TypeScript 7. Both packages also install Microsoft's
 because `ts-node` and `vue-tsc` still require the JavaScript compiler API.
 The `@typescript/native` alias provides TypeScript 7's `tsc` executable.
 
-## Build Docker Images
+## Run with Docker Compose
 
-There are 3 different `Dockerfile`s for this app:
-
-- [`Dockerfile`](Dockerfile) - This is an image containing both the backend and the web app
-- [`Dockerfile`](web/Dockerfile) - An image containing only the web app
-- [`Dockerfile`](server/Dockerfile) - An image containing only the backend
-
-In order to build and run the complete app, you need to run the following commands:
+After creating `server/.env` (see above), build and start the app:
 
 ```bash
-docker build -t whasync .
-docker run --rm -it --shm-size=1g -p 80:80 --env-file server/.env whasync
+docker compose up --build -d
 ```
 
-`--shm-size=1g` matters: Docker's default 64MB `/dev/shm` can run out during a large sync and crash the
-bundled Chromium partway through (the app also launches Chromium with `--disable-dev-shm-usage` as a safeguard).
-
-In order to build the separate images for the backend and frontend, execute the following commands from the projects main directory:
+Then open [http://localhost](http://localhost). To use a different host port, run
+`WEB_PORT=8080 docker compose up --build -d` and register
+`http://localhost:8080/api/google_callback` as the redirect URI instead.
 
 ```bash
-docker build -t whasync-backend --env-file server/.env -f server/Dockerfile .
-docker build -t whasync-web -f web/Dockerfile .
+docker compose logs -f   # View logs
+docker compose down      # Stop
 ```
