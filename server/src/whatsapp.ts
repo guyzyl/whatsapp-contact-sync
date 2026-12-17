@@ -12,6 +12,7 @@ import { EventType } from "../../interfaces/api";
 import { deleteFromCache, getFromCache } from "./cache";
 import { verifyPurchaseWAId } from "./payments";
 import { dataDir } from "./config";
+import { teardownWhatsApp } from "./whatsappLifecycle";
 import { toE164Digits } from "./phone";
 
 const clientOptions = {
@@ -94,9 +95,8 @@ export function initWhatsApp(id: string): StartedWhatsApp {
     } catch (e) {
       console.error("Purchase verification failed during WhatsApp authorization:",
         e instanceof Error ? e.message : "Unknown error");
-      deleteFromCache(id, "whatsapp");
       deleteFromCache(id, "purchased");
-      await client.destroy().catch(() => {});
+      await teardownWhatsApp(id, client);
       sendEvent(ws, EventType.Redirect, "/contribute?show_error=verification");
       return;
     }
@@ -104,11 +104,8 @@ export function initWhatsApp(id: string): StartedWhatsApp {
     if (verified) {
       sendEvent(ws, EventType.Redirect, "/gauth");
     } else {
-      deleteFromCache(id, "whatsapp");
       deleteFromCache(id, "purchased");
-      try {
-        await client.destroy();
-      } catch (e) { }
+      await teardownWhatsApp(id, client);
       sendEvent(ws, EventType.Redirect, "/contribute?show_error=true");
     }
   });
@@ -125,8 +122,7 @@ export function initWhatsApp(id: string): StartedWhatsApp {
       e instanceof Error ? e.message : "Unknown error"
     );
     const ws = getFromCache(id, "ws");
-    deleteFromCache(id, "whatsapp");
-    client.destroy().catch(() => {});
+    void teardownWhatsApp(id, client);
     sendEvent(ws, EventType.Redirect, "/contribute?show_error=true");
   });
   return { client, launched };

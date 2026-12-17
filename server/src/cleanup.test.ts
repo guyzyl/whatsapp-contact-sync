@@ -1,22 +1,71 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { getFromCache, setInCache } from "./cache";
-import { cleanupSession, restartWhatsApp } from "../routes/api";
+import { getFromCache, sessionCache, setInCache } from "./cache";
+import { cleanupSession } from "../routes/api";
+import { restartWhatsApp, StartedClient, teardownWhatsApp } from "./whatsappLifecycle";
 
-type StartedClient = { destroy: () => Promise<void> };
+type FakeClient = { destroy: () => Promise<void> };
 
 function fakeStart() {
-  const started: StartedClient[] = [];
+  const started: FakeClient[] = [];
   const launches: Array<() => void> = [];
-  const start = () => {
+  const start = (): StartedClient => {
     const client = { destroy: async () => {} };
     started.push(client);
     const launched = new Promise<void>((resolve) => launches.push(resolve));
-    return { client, launched } as any;
+    return { client, launched };
   };
   return { start, started, launches };
 }
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a retry after a startup failure waits for the failed browser to close", async () => {
+  const id = `failure-teardown-test-${Date.now()}-${Math.random()}`;
+  let finishDestroy!: () => void;
+  const failed = {
+    destroy: () => new Promise<void>((resolve) => (finishDestroy = resolve)),
+  };
+  setInCache(id, "whatsapp", failed);
+  const { start, started, launches } = fakeStart();
+
+  const teardown = teardownWhatsApp(id, failed);
+  const retry = restartWhatsApp(id, start);
+  await tick();
+  assert.equal(started.length, 0, "waits for the failed browser to close");
+
+  finishDestroy();
+  await teardown;
+  await tick();
+  launches[0]();
+  await retry;
+  assert.equal(getFromCache(id, "whatsapp"), started[0]);
+});
+
+test("tearing down a replaced client leaves the current one running", async () => {
+  const id = `stale-teardown-test-${Date.now()}-${Math.random()}`;
+  let destroyed = false;
+  const current = { destroy: async () => { destroyed = true; } };
+  setInCache(id, "whatsapp", current);
+
+  await teardownWhatsApp(id, { destroy: async () => {} });
+
+  assert.equal(destroyed, false);
+  assert.equal(getFromCache(id, "whatsapp"), current);
+});
+
+test("live WhatsApp clients don't expire from the cache", async () => {
+  const id = `no-ttl-test-${Date.now()}-${Math.random()}`;
+  const { start, launches } = fakeStart();
+
+  const restart = restartWhatsApp(id, start);
+  await tick();
+  launches[0]();
+  await restart;
+
+  assert.equal(sessionCache.getRemainingTTL(`${id}-whatsapp`), Infinity);
+});
 
 test("concurrent WhatsApp restarts share one teardown and start", async () => {
   const id = `restart-test-${Date.now()}-${Math.random()}`;
@@ -31,7 +80,7 @@ test("concurrent WhatsApp restarts share one teardown and start", async () => {
   const second = restartWhatsApp(id, start);
   assert.equal(started.length, 0, "starts only after the old browser closes");
   finishDestroy();
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   launches[0]();
   await Promise.all([first, second]);
 
@@ -44,12 +93,12 @@ test("a restart during a pending browser launch waits for it", async () => {
   const { start, started, launches } = fakeStart();
 
   const first = restartWhatsApp(id, start);
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(started.length, 1);
 
   // The first browser is still launching, so it can't be destroyed yet.
   const second = restartWhatsApp(id, start);
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(started.length, 1, "doesn't start a second browser mid-launch");
 
   launches[0]();
@@ -57,7 +106,7 @@ test("a restart during a pending browser launch waits for it", async () => {
 
   // Once launched, a new restart replaces it as usual.
   const third = restartWhatsApp(id, start);
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   launches[1]();
   await third;
   assert.equal(started.length, 2);
@@ -74,12 +123,12 @@ test("a restart during session cleanup waits for its teardown", async () => {
 
   const cleanup = cleanupSession(id);
   const restart = restartWhatsApp(id, start);
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   assert.equal(started.length, 0, "waits for the old browser to close");
 
   finishDestroy();
   await cleanup;
-  await new Promise((resolve) => setImmediate(resolve));
+  await tick();
   launches[0]();
   await restart;
 
@@ -101,7 +150,7 @@ test("cleanup swallows a rejecting client.destroy() and still clears the session
 
   try {
     await cleanupSession(id);
-    await new Promise((resolve) => setImmediate(resolve));
+    await tick();
   } finally {
     process.off("unhandledRejection", onUnhandled);
   }
